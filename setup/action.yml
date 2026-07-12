@@ -1,0 +1,55 @@
+name: Setup Farvater CLI
+description: Download the farvater release CLI and add it to PATH.
+
+inputs:
+  version:
+    description: Release to install (e.g. v1.2.3 or 1.2.3). Defaults to the latest release.
+    default: latest
+  token:
+    description: GitHub token used for release API/download requests (avoids rate limits).
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        repo=amoniacou/farvater-releases
+
+        case "$RUNNER_OS" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          *) echo "::error::unsupported runner OS: $RUNNER_OS"; exit 1 ;;
+        esac
+        case "$RUNNER_ARCH" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::unsupported runner arch: $RUNNER_ARCH"; exit 1 ;;
+        esac
+
+        auth=(-H "Authorization: Bearer $GH_TOKEN")
+
+        if [ "$VERSION" = "latest" ]; then
+          tag=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$repo/releases/latest" | jq -r .tag_name)
+        else
+          case "$VERSION" in
+            v*) tag="$VERSION" ;;
+            *) tag="v$VERSION" ;;
+          esac
+        fi
+        ver="${tag#v}"
+
+        asset="farvater_${ver}_${os}_${arch}.tar.gz"
+        url="https://github.com/$repo/releases/download/$tag/$asset"
+
+        dest="$RUNNER_TEMP/farvater-bin"
+        mkdir -p "$dest"
+        echo "Installing farvater $tag ($os/$arch)"
+        curl -fsSL "${auth[@]}" "$url" | tar -xz -C "$dest" farvater
+        chmod +x "$dest/farvater"
+        echo "$dest" >> "$GITHUB_PATH"
+        "$dest/farvater" --version
